@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Products CRUD</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 2em;
+            max-width: 800px;
+        }
+
+        input, button, textarea, select {
+            display: block;
+            margin: 0.5em 0;
+            padding: 0.5em;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 2em;
+        }
+
+        th, td {
+            border: 1px solid #ccc;
+            padding: 0.5em;
+            text-align: left;
+        }
+
+        th {
+            background-color: #f0f0f0;
+        }
+
+        .actions button {
+            margin-right: 0.5em;
+        }
+
+        .form-section {
+            margin-bottom: 2em;
+            padding-bottom: 1em;
+            border-bottom: 1px solid #ddd;
+        }
+    </style>
+</head>
+<body>
+    <h1>Products CRUD</h1>
+
+    <div class="form-section">
+        <h3>Add / Edit Product</h3>
+        <form id="product-form">
+            <input type="hidden" id="product-id" />
+            <input type="text" id="name" placeholder="Name" required />
+            <textarea id="description" placeholder="Description"></textarea>
+            <input type="number" id="price" placeholder="Price" step="0.01" required />
+            <select id="status">
+                <option value="1">Active</option>
+                <option value="0">Inactive</option>
+            </select>
+            <button type="submit">Save Product</button>
+        </form>
+    </div>
+
+    <div>
+        <h3>Product List</h3>
+        <table id="products-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Description</th>
+                    <th>Price</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <script>
+        // Your Laravel backend API base URL
+        // Adjust if your Laravel server runs on different port or domain
+        // If your frontend is served from Laravel's public folder, this is fine as is.
+        const API_URL = 'http://127.0.0.1:8000/api/products';
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const form = document.getElementById('product-form');
+            const tableBody = document.querySelector('#products-table tbody');
+
+            const name = document.getElementById('name');
+            const description = document.getElementById('description');
+            const price = document.getElementById('price');
+            const status = document.getElementById('status');
+            const productId = document.getElementById('product-id');
+
+            // Fetch and display all products
+            function fetchProducts() {
+                fetch(API_URL)
+                    .then(res => {
+                        if (!res.ok) throw new Error('Network response was not OK');
+                        return res.json();
+                    })
+                    .then(products => {
+                        products.sort((a, b) => b.id - a.id);
+                        tableBody.innerHTML = '';
+                        products.forEach(product => {
+                            const row = document.createElement('tr');
+                            row.innerHTML = `
+                                <td>${escapeHtml(product.name)}</td>
+                                <td>${escapeHtml(product.description || '')}</td>
+                                <td>${product.price.toFixed(2)}</td>
+                                <td>${product.status ? 'Active' : 'Inactive'}</td>
+                                <td class="actions">
+                                    <button onclick="editProduct(${product.id})">Edit</button>
+                                    <button onclick="deleteProduct(${product.id})">Delete</button>
+                                </td>
+                            `;
+                            tableBody.appendChild(row);
+                        });
+                    })
+                    .catch(err => {
+                        alert('Failed to fetch products: ' + err.message);
+                    });
+            }
+
+            // Sanitize text to avoid HTML injection
+            function escapeHtml(text) {
+                return text.replace(/[&<>"']/g, function(m) {
+                    return ({
+                        '&': '&amp;',
+                        '<': '&lt;',
+                        '>': '&gt;',
+                        '"': '&quot;',
+                        "'": '&#39;'
+                    })[m];
+                });
+            }
+
+            // Load product data into the form for editing
+            window.editProduct = function(id) {
+                fetch(`${API_URL}/${id}`)
+                    .then(res => {
+                        if (!res.ok) throw new Error('Failed to fetch product');
+                        return res.json();
+                    })
+                    .then(product => {
+                        productId.value = product.id;
+                        name.value = product.name;
+                        description.value = product.description || '';
+                        price.value = product.price;
+                        status.value = product.status ? '1' : '0';
+                    })
+                    .catch(err => alert('Error loading product: ' + err.message));
+            }
+
+            // Delete a product
+            window.deleteProduct = function(id) {
+                if (!confirm('Are you sure you want to delete this product?')) return;
+
+                fetch(`${API_URL}/${id}`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json',
+                    },
+                })
+                .then(res => {
+                    if (!res.ok) throw new Error('Failed to delete product');
+                    fetchProducts();
+                })
+                .catch(err => alert('Error deleting product: ' + err.message));
+            }
+
+            // Create or update product on form submit
+            form.addEventListener('submit', e => {
+                e.preventDefault();
+
+                const data = {
+                    name: name.value.trim(),
+                    description: description.value.trim(),
+                    price: parseFloat(price.value),
+                    status: parseInt(status.value),
+                };
+
+                if (isNaN(data.price) || data.price < 0) {
+                    alert('Please enter a valid price');
+                    return;
+                }
+
+                const id = productId.value;
+                const method = id ? 'PUT' : 'POST';
+                const url = id ? `${API_URL}/${id}` : API_URL;
+
+                fetch(url, {
+                    method,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                    },
+                    body: JSON.stringify(data)
+                })
+                .then(res => {
+                    if (!res.ok) {
+                        return res.json().then(err => {
+                            // Laravel validation errors come in errors object
+                            let message = err.message || 'Unknown error';
+                            if (err.errors) {
+                                message = Object.values(err.errors).flat().join('\n');
+                            }
+                            throw new Error(message);
+                        });
+                    }
+                    return res.json();
+                })
+                .then(() => {
+                    form.reset();
+                    productId.value = '';
+                    fetchProducts();
+                })
+                .catch(err => alert('Error saving product: ' + err.message));
+            });
+
+            // Initial load of products list
+            fetchProducts();
+        });
+    </script>
+</body>
+</html>
